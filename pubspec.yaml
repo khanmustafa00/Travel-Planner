@@ -1,0 +1,32 @@
+name: travel_planner
+description: Travel Planner — budget-checked trip planning for Gilgit-Baltistan.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  file_picker: ^8.1.7
+  shared_preferences: ^2.5.3
+  url_launcher: ^6.3.1
+  supabase_flutter: ^2.8.4
+  image_picker: ^1.1.2
+  uuid: ^4.4.0
+  google_sign_in: ^7.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+
+  # The backdrop photo. The app falls back to a painted mountain range if this
+  # folder is empty, so it runs before you add the image.
+  assets:
+    - assets/images/
