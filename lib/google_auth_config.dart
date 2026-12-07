@@ -12,8 +12,8 @@
 library;
 
 const String googleWebClientId =
-    'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com';
-
+    '513678341321-jh8qivqorlsuak9pial9oeaoopidfpbc.apps.googleusercontent.com';
+    
 const String googleIosClientId = '';
 
 /// False while [googleWebClientId] is still the placeholder.

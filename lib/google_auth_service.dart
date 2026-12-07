@@ -44,6 +44,11 @@ class GoogleSignInFailure extends GoogleSignInOutcome {
 /// second one.
 abstract final class GoogleAuthService {
   static const _scopes = ['email', 'profile'];
+
+  /// Tests replace the Google/Supabase round trip with this.
+  @visibleForTesting
+  static Future<GoogleSignInOutcome> Function(String? requestedRole)?
+      signInOverride;
   static Future<void>? _init;
 
   static bool get _isMobile =>
@@ -54,6 +59,8 @@ abstract final class GoogleAuthService {
   /// [requestedRole] is 'traveler' / 'provider' from the sign-up screen, or
   /// null from the login screen. It only applies to a brand-new account.
   static Future<GoogleSignInOutcome> signIn({String? requestedRole}) async {
+    final override = signInOverride;
+    if (override != null) return override(requestedRole);
     if (kIsWeb) return _signInWeb(requestedRole);
     if (!_isMobile) {
       return const GoogleSignInFailure(
