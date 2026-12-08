@@ -101,6 +101,51 @@ class SupabaseDB {
     await _db.from('destination_requests').upsert(row);
   }
 
+  // ── Customer support ──────────────────────
+
+  /// Email of the signed-in user, or null (also when Supabase is not set up,
+  /// e.g. in tests).
+  static String? get userEmail {
+    try {
+      return _db.auth.currentUser?.email;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Tests replace the Edge Function call with this (no Supabase in tests).
+  /// Receives the function name and JSON body; returns the response data.
+  @visibleForTesting
+  static Future<Object?> Function(String function, Map<String, dynamic> body)?
+      invokeOverride;
+
+  /// Sends a support query to the `support_query` Edge Function, which saves
+  /// it in `support_queries` and emails the admin. Returns the function's
+  /// JSON (`{ok, id, emailed}`); throws when the query could not be saved.
+  static Future<Map<String, dynamic>> submitSupportQuery(
+      Map<String, dynamic> body) async {
+    final override = invokeOverride;
+    final Object? data;
+    if (override != null) {
+      data = await override('support_query', body);
+    } else {
+      try {
+        final res = await _db.functions.invoke('support_query', body: body);
+        data = res.data;
+      } on FunctionException catch (e) {
+        final d = e.details;
+        throw Exception(d is Map && d['error'] != null
+            ? d['error']
+            : 'Support service error (${e.status})');
+      }
+    }
+    final map = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+    if (map['ok'] != true) {
+      throw Exception(map['error'] ?? 'The support service did not respond.');
+    }
+    return map;
+  }
+
   // ── Photos ────────────────────────────────
 
   /// Upload from a file path (mobile/desktop).

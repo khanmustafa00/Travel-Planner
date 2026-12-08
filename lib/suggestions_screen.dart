@@ -8,6 +8,7 @@ import 'mock_data.dart';
 import 'mountain_backdrop.dart';
 import 'primary_button.dart';
 import 'room_selector_sheet.dart';
+import 'route_timeline.dart';
 
 /// Screen 2 of the planning flow.
 /// Shows accommodation, transport and food options for each destination,
@@ -87,6 +88,20 @@ class _SuggestionsScreenState extends State<SuggestionsScreen>
     );
   }
 
+  /// Transport: ride the route the other way (End → Start). The option is
+  /// replaced by the reversed one and stays selected if it was.
+  void _swapDirection(SuggestionOption opt) {
+    final current = _allOptions[opt.id] ?? opt;
+    final flipped = current.withReversedRoute();
+    if (identical(flipped, current)) return;
+    setState(() {
+      final wasSelected = _selected.remove(current.id);
+      _allOptions.remove(current.id);
+      _allOptions[flipped.id] = flipped;
+      if (wasSelected) _selected.add(flipped.id);
+    });
+  }
+
   void _buildItinerary() {
     final selectedOptions =
         _selected.map((id) => _allOptions[id]!).toList();
@@ -142,6 +157,7 @@ class _SuggestionsScreenState extends State<SuggestionsScreen>
                               ? _selected.remove(id)
                               : _selected.add(id);
                         }),
+                        onSwapRoute: _swapDirection,
                         requirements: req,
                         emptyMessage:
                             'No approved transport services found for the '
@@ -424,7 +440,11 @@ class _OptionsTabContent extends StatelessWidget {
     required this.emptyMessage,
     required this.emptyIcon,
     this.onOpenRooms,
+    this.onSwapRoute,
   });
+
+  /// Transport: reverse the direction of a route option.
+  final ValueChanged<SuggestionOption>? onSwapRoute;
 
   final String type;
   final List<SuggestionOption> options;
@@ -477,6 +497,9 @@ class _OptionsTabContent extends StatelessWidget {
                 onToggle: () => onToggle(opt.id),
                 onOpenRooms:
                     onOpenRooms == null ? null : () => onOpenRooms!(opt),
+                onSwapRoute: onSwapRoute == null || opt.route == null
+                    ? null
+                    : () => onSwapRoute!(opt),
               ),
               const SizedBox(height: 10),
             ],
@@ -521,12 +544,14 @@ class _OptionCard extends StatelessWidget {
     required this.selected,
     required this.onToggle,
     this.onOpenRooms,
+    this.onSwapRoute,
   });
 
   final SuggestionOption option;
   final bool selected;
   final VoidCallback onToggle;
   final VoidCallback? onOpenRooms;
+  final VoidCallback? onSwapRoute;
 
   bool get _isHotel => option.type == 'accommodation' && onOpenRooms != null;
 
@@ -685,6 +710,37 @@ class _OptionCard extends StatelessWidget {
                     style: AppTheme.body,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis),
+                if (option.route != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Row(
+                      children: [
+                        TextButton.icon(
+                          key: const ValueKey('route_details'),
+                          onPressed: () => showRouteDetailsSheet(context,
+                              title: option.title, leg: option.route!),
+                          icon: const Icon(Icons.timeline_rounded, size: 16),
+                          label: Text(option.route!.hasStops
+                              ? 'View ${option.route!.stops.length} stop${option.route!.stops.length == 1 ? '' : 's'}'
+                              : 'Route details'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.summitGold,
+                            padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
+                        const Spacer(),
+                        if (onSwapRoute != null)
+                          IconButton(
+                            key: const ValueKey('swap_route'),
+                            tooltip: 'Travel the other way',
+                            onPressed: onSwapRoute,
+                            icon: const Icon(Icons.swap_horiz_rounded,
+                                color: AppColors.summitGold),
+                          ),
+                      ],
+                    ),
+                  ),
                 if (_isHotel && option.roomOffers.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(

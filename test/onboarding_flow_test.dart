@@ -18,7 +18,7 @@ class _Host extends StatefulWidget {
 }
 
 class _HostState extends State<_Host> {
-  final keys = List.generate(8, (_) => GlobalKey());
+  final keys = List.generate(9, (_) => GlobalKey());
 
   Future<void> walk(bool force) => showExploreWalkthroughIfNeeded(
         context,
@@ -30,6 +30,7 @@ class _HostState extends State<_Host> {
         navExploreKey: keys[5],
         navTripsKey: keys[6],
         navAccountKey: keys[7],
+        navSupportKey: keys[8],
         force: force,
       );
 
@@ -52,7 +53,7 @@ class _HostState extends State<_Host> {
       bottomNavigationBar: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
-          for (var i = 5; i < 8; i++)
+          for (var i = 5; i < 9; i++)
             SizedBox(key: keys[i], width: 40, height: 40),
         ],
       ),
@@ -138,6 +139,7 @@ void main() {
       'Explore Tab',
       'My Trips',
       'My Account',
+      'Customer Support',
     ];
     for (var i = 0; i < order.length; i++) {
       expect(find.text(order[i]), findsOneWidget, reason: 'step $i');

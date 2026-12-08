@@ -51,3 +51,18 @@ android/build/
 SESSION_HANDOFF.md  
 .claude/ 
 android/.kotlin/
+
+# ── Local secrets / per-machine config (never commit) ──
+# Supabase project URL + anon key. Copy lib/supabase_config.example.dart.
+lib/supabase_config.dart
+# Env files (Supabase CLI, Edge Function secrets, anything else)
+.env
+.env.*
+!.env.example
+supabase/.env
+supabase/functions/**/.env
+supabase/.temp/
+# Android signing
+key.properties
+*.jks
+*.keystore

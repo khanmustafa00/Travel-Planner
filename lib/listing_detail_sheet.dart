@@ -8,6 +8,7 @@ import 'listing_type.dart';
 import 'mock_data.dart';
 import 'photo_upload.dart';
 import 'primary_button.dart';
+import 'route_timeline.dart';
 
 /// Rich bottom-sheet detail view for a listing.
 /// Shows hotel room selector, restaurant menu, or transport routes.
@@ -18,6 +19,7 @@ class ListingDetailSheet extends StatefulWidget {
     this.onAddToTrip,
     this.onRemoveFromTrip,
     this.isInTrip = false,
+    this.route,
   });
 
   final MockListing listing;
@@ -25,12 +27,17 @@ class ListingDetailSheet extends StatefulWidget {
   final VoidCallback? onRemoveFromTrip;
   final bool isInTrip;
 
+  /// Transport in a saved trip: the route and direction the traveler chose.
+  /// Shown as a full stop-by-stop timeline above the provider's routes.
+  final RouteLeg? route;
+
   static Future<void> show(
     BuildContext context,
     MockListing listing, {
     VoidCallback? onAddToTrip,
     VoidCallback? onRemoveFromTrip,
     bool isInTrip = false,
+    RouteLeg? route,
   }) {
     return showModalBottomSheet(
       context: context,
@@ -41,6 +48,7 @@ class ListingDetailSheet extends StatefulWidget {
         onAddToTrip: onAddToTrip,
         onRemoveFromTrip: onRemoveFromTrip,
         isInTrip: isInTrip,
+        route: route,
       ),
     );
   }
@@ -96,7 +104,8 @@ class _ListingDetailSheetState extends State<ListingDetailSheet> {
                   ? _HotelBody(listing: widget.listing)
                   : widget.listing.isRestaurant
                       ? _RestaurantBody(listing: widget.listing)
-                      : _TransportBody(listing: widget.listing),
+                      : _TransportBody(
+                          listing: widget.listing, route: widget.route),
             ),
           ),
           // Bottom action bar
@@ -657,8 +666,9 @@ class _MenuItemRow extends StatelessWidget {
 // ── Transport body ──────────────────────────────────────────────────────────
 
 class _TransportBody extends StatelessWidget {
-  const _TransportBody({required this.listing});
+  const _TransportBody({required this.listing, this.route});
   final MockListing listing;
+  final RouteLeg? route;
 
   @override
   Widget build(BuildContext context) {
@@ -668,6 +678,7 @@ class _TransportBody extends StatelessWidget {
     final vehicles = listing.details['vehicles'] as List<dynamic>? ?? [];
     final routes = listing.details['routes'] as List<dynamic>? ?? [];
 
+    final leg = route;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -675,6 +686,12 @@ class _TransportBody extends StatelessWidget {
           const SizedBox(height: 8),
           _Chip(label: svcType, icon: Icons.directions_car_outlined),
           const SizedBox(height: 16),
+        ],
+        if (leg != null) ...[
+          const Text('YOUR ROUTE', style: AppTheme.label),
+          const SizedBox(height: 6),
+          RouteTimeline(leg: leg),
+          const SizedBox(height: 20),
         ],
         if (amenities.isNotEmpty) ...[
           const Text('FEATURES', style: AppTheme.label),
@@ -722,6 +739,9 @@ class _TransportBody extends StatelessWidget {
         ],
         if (routes.isNotEmpty) ...[
           const Text('ROUTES & PRICING', style: AppTheme.label),
+          const SizedBox(height: 4),
+          const Text('Every route runs in both directions.',
+              style: TextStyle(fontSize: 12, color: AppColors.textFaint)),
           const SizedBox(height: 10),
           for (final r in routes)
             Container(
@@ -756,6 +776,16 @@ class _TransportBody extends StatelessWidget {
                                     fontSize: 13.5)),
                           ],
                         ),
+                        if (r is Map &&
+                            TransportRoute.fromJson(r).stops.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              'via ${TransportRoute.fromJson(r).stops.join(' → ')}',
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppColors.textMuted),
+                            ),
+                          ),
                         const SizedBox(height: 3),
                         Row(
                           children: [

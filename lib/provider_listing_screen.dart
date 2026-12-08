@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_theme.dart';
 import 'auth_header.dart';
+import 'autocomplete_search_field.dart';
 import 'glass_card.dart';
 import 'glass_text_field.dart';
 import 'listing_type.dart';
@@ -241,6 +242,7 @@ class _ProviderListingScreenState extends State<ProviderListingScreen> {
           final draft = _RouteDraft();
           draft.from = r['from'] as String? ?? '';
           draft.to = r['to'] as String? ?? '';
+          draft.stops.addAll(_RouteDraft.stopsFrom(r['stops']));
           draft.price = r['price'] as String? ?? '';
           draft.basis = r['basis'] as String? ?? 'per vehicle';
           draft.duration.text = r['duration'] as String? ?? '';
@@ -385,19 +387,21 @@ class _ProviderListingScreenState extends State<ProviderListingScreen> {
     } else if (_transport && _step == 3) {
       // Routes are entered on step 3, so they are checked here (they used to
       // be checked on step 2, which made the Vehicles step impossible to pass).
-      if (_routes.any((route) =>
-          route.from.isEmpty ||
-          route.to.isEmpty ||
-          route.from == route.to ||
-          _price(route.price) <= 0)) {
-        _toast('Complete each route with a valid price');
-        return false;
-      }
-      final seen = <String>{};
-      for (final route in _routes) {
-        final key = '${route.from}|${route.to}';
-        if (!seen.add(key)) {
-          _toast('Duplicate routes are not allowed');
+      // Stops must be filled in, distinct and differ from both ends; a route
+      // that is another one reversed is rejected (routes run both ways).
+      final routes = _routes
+          .map((r) => TransportRoute(
+                from: r.from.trim(),
+                to: r.to.trim(),
+                stops: r.stops.map((s) => s.trim()).toList(),
+                price: _price(r.price),
+                basis: r.basis,
+              ))
+          .toList();
+      for (var i = 0; i < routes.length; i++) {
+        final problem = validateRoute(routes[i], i, routes);
+        if (problem != null) {
+          _toast(problem);
           return false;
         }
       }
@@ -553,6 +557,7 @@ class _ProviderListingScreenState extends State<ProviderListingScreen> {
           .map((route) => {
                 'from': route.from,
                 'to': route.to,
+                'stops': List<String>.of(route.stops),
                 'price': route.price,
                 'basis': route.basis,
                 'duration': route.duration.text,
@@ -658,6 +663,7 @@ class _ProviderListingScreenState extends State<ProviderListingScreen> {
         return _RouteDraft()
           ..from = data['from'] as String? ?? ''
           ..to = data['to'] as String? ?? ''
+          ..stops.addAll(_RouteDraft.stopsFrom(data['stops']))
           ..price = data['price'] as String? ?? ''
           ..basis = data['basis'] as String? ?? 'per seat'
           ..duration.text = data['duration'] as String? ?? '';
@@ -1554,6 +1560,89 @@ class _PickerField extends StatefulWidget {
 }
 
 class _PickerFieldState extends State<_PickerField> {
+  /// Long lists (destinations) are a type-to-search field with an inline
+  /// dropdown; short ones (basis, room type, …) keep the bottom sheet.
+  late final bool _searchable = widget.options.length > 8;
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.value);
+  late final FocusNode _focus = FocusNode()..addListener(_onFocusChange);
+
+  @override
+  void didUpdateWidget(covariant _PickerField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_searchable && !_focus.hasFocus && _ctrl.text != widget.value) {
+      _ctrl.text = widget.value;
+    }
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  /// Leaving the field: an exact (any-case) match counts as a pick; any
+  /// other half-typed text goes back to the current value.
+  void _onFocusChange() {
+    if (_focus.hasFocus) return;
+    final text = _ctrl.text.trim();
+    if (text.isEmpty) return;
+    final exact = widget.options
+        .where((o) => o.toLowerCase() == text.toLowerCase())
+        .firstOrNull;
+    if (exact != null) {
+      if (exact != widget.value) widget.onChanged(exact);
+      _ctrl.text = exact;
+    } else {
+      _ctrl.text = widget.value;
+    }
+  }
+
+  Future<void> _requestNew(String name) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await MockStore.addDestinationRequest(name, MockStore.currentProviderId);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(
+        backgroundColor: Colors.red.shade900,
+        duration: const Duration(seconds: 8),
+        content: Text('Destination request not sent to admin: $e'),
+      ));
+    }
+    widget.onChanged(name);
+    messenger.showSnackBar(SnackBar(
+      content: Text(
+          '"$name" added to your listing. It will appear globally once an admin approves it.'),
+      duration: const Duration(seconds: 4),
+    ));
+  }
+
+  Widget _searchField() => AutocompleteSearchField(
+        controller: _ctrl,
+        focusNode: _focus,
+        label: widget.label,
+        hint: widget.hint,
+        icon: widget.icon,
+        radius: 16,
+        suggestions: () => widget.options.map((o) => SearchSuggestion(o,
+            icon: o == widget.value ? Icons.check_rounded : Icons.place_outlined)),
+        extraSuggestion: widget.allowRequest
+            ? (query, matches) => widget.options
+                    .any((o) => o.toLowerCase() == query.toLowerCase())
+                ? null
+                : SearchSuggestion.request(query)
+            : null,
+        onSelected: (s) {
+          if (s.kind == SuggestionKind.request) {
+            _requestNew(s.label);
+          } else {
+            widget.onChanged(s.label);
+          }
+        },
+        onCleared: () => widget.onChanged(''),
+      );
+
   void _openSheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -1573,6 +1662,7 @@ class _PickerFieldState extends State<_PickerField> {
 
   @override
   Widget build(BuildContext context) {
+    if (_searchable) return _searchField();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2251,10 +2341,17 @@ class _MenuItemRow extends StatelessWidget {
 class _RouteDraft {
   String from = '';
   String to = '';
+
+  /// Intermediate stops, in order from [from] to [to]. Travelers can ride
+  /// the route either way; the order is reversed for them automatically.
+  final List<String> stops = [];
   String price = '';
   String basis = 'per seat';
   final duration = TextEditingController();
   void dispose() => duration.dispose();
+
+  static List<String> stopsFrom(Object? raw) =>
+      raw is List ? raw.whereType<String>().toList() : <String>[];
 }
 
 class _RouteRow extends StatelessWidget {
@@ -2308,6 +2405,8 @@ class _RouteRow extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
+        _StopsEditor(route: route, onChanged: onChanged),
+        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
@@ -2341,6 +2440,98 @@ class _RouteRow extends StatelessWidget {
           hint: 'e.g. 3 hours',
         ),
       ],
+    );
+  }
+}
+
+/// Ordered intermediate stops of one route: add, remove, move up / down.
+class _StopsEditor extends StatelessWidget {
+  const _StopsEditor({required this.route, required this.onChanged});
+
+  final _RouteDraft route;
+  final VoidCallback onChanged;
+
+  void _move(int from, int to) {
+    final s = route.stops.removeAt(from);
+    route.stops.insert(to, s);
+    onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stops = route.stops;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 4),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.glassBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            stops.isEmpty
+                ? 'STOPS ON THE WAY (OPTIONAL)'
+                : 'STOPS ON THE WAY · ${route.from.isEmpty ? 'Start' : route.from} → … → ${route.to.isEmpty ? 'End' : route.to}',
+            style: AppTheme.label,
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < stops.length; i++) ...[
+            Row(
+              key: ValueKey('stop_row_$i'),
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: _PickerField(
+                    label: 'Stop ${i + 1}',
+                    value: stops[i],
+                    icon: Icons.more_vert_rounded,
+                    hint: 'Type a place',
+                    options: MockStore.allDestinations,
+                    onChanged: (value) {
+                      stops[i] = value;
+                      onChanged();
+                    },
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Move up',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: i == 0 ? null : () => _move(i, i - 1),
+                  icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                ),
+                IconButton(
+                  tooltip: 'Move down',
+                  visualDensity: VisualDensity.compact,
+                  onPressed:
+                      i == stops.length - 1 ? null : () => _move(i, i + 1),
+                  icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+                ),
+                IconButton(
+                  tooltip: 'Remove stop',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    stops.removeAt(i);
+                    onChanged();
+                  },
+                  icon: const Icon(Icons.close_rounded,
+                      size: 18, color: AppColors.danger),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+          TextButton.icon(
+            key: const ValueKey('add_stop'),
+            onPressed: () {
+              stops.add('');
+              onChanged();
+            },
+            icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+            label: const Text('Add stop'),
+          ),
+        ],
+      ),
     );
   }
 }

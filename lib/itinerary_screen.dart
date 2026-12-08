@@ -5,6 +5,7 @@ import 'glass_card.dart';
 import 'mock_data.dart';
 import 'mountain_backdrop.dart';
 import 'primary_button.dart';
+import 'route_timeline.dart';
 
 /// Screen 3 of the planning flow.
 /// Shows the day-by-day itinerary from selected options, computes total and
@@ -45,6 +46,7 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
             photoUrl: o.photoUrl,
             selectedRooms: o.selectedRooms,
             nights: o.nights,
+            route: o.route,
           ))
       .toList();
 
@@ -534,6 +536,19 @@ class _ItineraryItemRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final leg = item.route;
+    final row = _row();
+    if (leg == null) return row;
+    // Transport: the row shows only Start → End; tap for every stop.
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => showRouteDetailsSheet(context, title: item.title, leg: leg),
+      child: row,
+    );
+  }
+
+  Widget _row() {
+    final leg = item.route;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -568,6 +583,10 @@ class _ItineraryItemRow extends StatelessWidget {
                     style: AppTheme.body,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis),
+              if (leg != null && leg.hasStops)
+                const Text('Tap to see every stop',
+                    style: TextStyle(
+                        fontSize: 11.5, color: AppColors.summitGold)),
             ],
           ),
         ),

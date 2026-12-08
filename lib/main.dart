@@ -12,6 +12,7 @@ import 'auth_landing_screen.dart';
 import 'app_theme.dart';
 import 'mock_data.dart';
 import 'reset_password_screen.dart';
+import 'supabase_config.dart';
 import 'traveler_home_screen.dart';
 
 final _navigatorKey = GlobalKey<NavigatorState>();
@@ -19,8 +20,8 @@ final _navigatorKey = GlobalKey<NavigatorState>();
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(
-    url: 'https://fgjvijitdsmvxzkmmhaj.supabase.co',
-    publishableKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZnanZpaml0ZHNtdnh6a21taGFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0MDA5NDIsImV4cCI6MjExMTk3Njk0Mn0.Iv_RnLfpczmxF3mySc_ExgzZaxsOotVk9iwgIbn9-HU',
+    url: supabaseUrl,
+    publishableKey: supabaseAnonKey,
   );
   runApp(const TravelPlannerApp());
 }

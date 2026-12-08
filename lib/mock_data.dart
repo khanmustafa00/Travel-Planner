@@ -8,8 +8,10 @@ import 'package:uuid/uuid.dart';
 
 import 'room_selection.dart';
 import 'supabase_service.dart';
+import 'transport_route.dart';
 
 export 'room_selection.dart';
+export 'transport_route.dart';
 
 // ─────────────────────────────────────────────
 // All destinations – Gilgit-Baltistan & KPK
@@ -100,9 +102,13 @@ class SuggestionOption {
     this.selectedRooms = const [],
     this.nights = 0,
     this.peak = false,
+    this.route,
   });
 
   final String id;
+
+  /// Transport only: the route and the direction it is ridden in.
+  final RouteLeg? route;
 
   /// The listing this option comes from. For transport [id] is a route key
   /// (`<listingId>_<from>_<to>`), so this is what links back to the listing.
@@ -144,7 +150,33 @@ class SuggestionOption {
         selectedRooms: List.unmodifiable(rooms.where((r) => r.count > 0)),
         nights: nights,
         peak: peak,
+        route: route,
       );
+
+  /// Transport only: the same route ridden the other way. It gets the id of
+  /// that direction (`<listingId>_<start>_<end>`) and a matching title.
+  SuggestionOption withReversedRoute() {
+    final leg = route;
+    if (leg == null) return this;
+    final flipped = leg.flipped();
+    final lid = listingId ?? id;
+    final name = title.contains(': ') ? title.split(': ').first : title;
+    return SuggestionOption(
+      id: routeOptionId(lid, flipped),
+      type: type,
+      destination: destination,
+      title: '$name: ${flipped.label}',
+      description: description,
+      basePrice: basePrice,
+      priceLabel: priceLabel,
+      calculatedTotal: calculatedTotal,
+      icon: icon,
+      menuItems: menuItems,
+      listingId: listingId,
+      photoUrl: photoUrl,
+      route: flipped,
+    );
+  }
 
   /// The provider's uploaded cover photo, or null when there is none.
   final String? photoUrl;
@@ -391,9 +423,14 @@ class ItineraryItem {
     this.photoUrl,
     this.selectedRooms = const [],
     this.nights = 0,
+    this.route,
   });
 
   final String destination;
+
+  /// Transport only: route, stops and direction as chosen when planning.
+  /// Null for other items and for trips saved before routes were stored.
+  final RouteLeg? route;
   final String type;
   final String title;
   final String description;
@@ -436,6 +473,7 @@ class ItineraryItem {
         if (selectedRooms.isNotEmpty)
           'selectedRooms': selectedRooms.map((r) => r.toJson()).toList(),
         if (nights > 0) 'nights': nights,
+        if (route != null) 'route': route!.toJson(),
       };
 
   factory ItineraryItem.fromJson(Map<String, dynamic> j) {
@@ -455,6 +493,7 @@ class ItineraryItem {
       photoUrl: j['photoUrl'] as String?,
       selectedRooms: RoomSelection.listFromJson(j['selectedRooms']),
       nights: (j['nights'] as num?)?.toInt() ?? 0,
+      route: RouteLeg.fromJson(j['route']),
     );
   }
 }
@@ -785,13 +824,35 @@ class MockStore {
               l.status == 'approved')
           .toList();
 
+  /// Approved transport based at [destination] or with a route that starts,
+  /// ends or stops there (routes work in both directions).
   static List<MockListing> transportFor(String destination) =>
       listings
           .where((l) =>
               l.type == 'transport' &&
-              l.destination == destination &&
-              l.status == 'approved')
+              l.status == 'approved' &&
+              (l.destination == destination ||
+                  TransportRoute.fromDetails(l.details)
+                      .any((r) => r.touches(destination))))
           .toList();
+
+  /// Every approved transport route that can take a traveler from [start]
+  /// to [end] (either may be empty), in the direction they would ride it.
+  /// Routes run both ways and stops count as places to board / get off.
+  static List<TransportMatch> routeMatches(
+      {String start = '', String end = ''}) {
+    final out = <TransportMatch>[];
+    for (final l in listings) {
+      if (l.type != 'transport' || l.status != 'approved') continue;
+      for (final r in TransportRoute.fromDetails(l.details)) {
+        final reverse = reverseForTrip(r, start: start, end: end);
+        if (reverse == null) continue;
+        out.add(TransportMatch(l, r, r.leg(reverse: reverse)));
+      }
+    }
+    out.sort((a, b) => a.route.price.compareTo(b.route.price));
+    return out;
+  }
 
   static List<RouteClosure> closuresFor(String destination) =>
       closures.where((c) => c.destination == destination).toList();
@@ -900,44 +961,16 @@ class MockStore {
       if (option != null) options.add(option);
     }
 
-    // Transport
+    // Transport — every route that starts, ends or stops at [destination],
+    // ridden in whichever direction fits the trip (see [reverseFor]).
     for (final l in transportFor(destination)) {
-      final routes = l.details['routes'] as List<dynamic>? ?? [];
-      final svcType = l.details['serviceType'] as String? ?? '';
-      final vehicles = l.details['vehicles'] as List<dynamic>? ?? [];
-      final vehicleCap = vehicles.isNotEmpty
-          ? (vehicles.first['capacity'] as num?)?.toInt() ?? 5
-          : 5;
-
-      for (final route in routes) {
-        final price = int.tryParse(route['price']?.toString() ?? '') ?? 0;
-        final basis = route['basis'] as String? ?? 'per seat';
-        final from = route['from'] as String? ?? '';
-        final to = route['to'] as String? ?? '';
-        final dur = route['duration'] as String? ?? '';
-
-        final total = basis == 'per vehicle'
-            ? price * math.max(1, (group / vehicleCap).ceil())
-            : price * group;
-
-        if (price > 0) {
-          options.add(SuggestionOption(
-            id: '${l.id}_${from}_$to',
-            type: 'transport',
-            destination: destination,
-            title: '${l.businessName}: $from → $to',
-            description: '$svcType${dur.isNotEmpty ? ' · ~$dur' : ''}',
-            basePrice: price,
-            priceLabel:
-                'PKR ${_fmt(price)}/$basis${dur.isNotEmpty ? ' · ~$dur' : ''}',
-            calculatedTotal: total.toInt(),
-            icon: basis == 'per vehicle'
-                ? Icons.directions_car_outlined
-                : Icons.airport_shuttle_outlined,
-            listingId: l.id,
-            photoUrl: l.imageUrl,
-          ));
-        }
+      for (final route in TransportRoute.fromDetails(l.details)) {
+        final reverse = reverseFor(route, destination,
+                tripDestinations: req.destinations) ??
+            false;
+        final option = transportOption(l, route,
+            reverse: reverse, destination: destination, groupSize: group);
+        if (option != null) options.add(option);
       }
     }
 
@@ -964,6 +997,48 @@ class MockStore {
     }
 
     return options;
+  }
+
+  /// One itinerary option for riding [route] of transport listing [l]
+  /// forward or (when [reverse]) End → Start. Null when it has no price.
+  static SuggestionOption? transportOption(
+    MockListing l,
+    TransportRoute route, {
+    required bool reverse,
+    required String destination,
+    required int groupSize,
+  }) {
+    if (route.price <= 0) return null;
+    final svcType = l.details['serviceType'] as String? ?? '';
+    final vehicles = l.details['vehicles'] as List<dynamic>? ?? [];
+    final vehicleCap = vehicles.isNotEmpty
+        ? (vehicles.first['capacity'] as num?)?.toInt() ?? 5
+        : 5;
+    final perVehicle = route.basis == 'per vehicle';
+    final int total = perVehicle
+        ? route.price * math.max(1, (groupSize / vehicleCap).ceil()).toInt()
+        : route.price * groupSize;
+    final dur = route.duration;
+    final leg = route.leg(reverse: reverse);
+    final n = route.stops.length;
+    final via = n == 0 ? '' : ' · $n stop${n == 1 ? '' : 's'}';
+    return SuggestionOption(
+      id: routeOptionId(l.id, leg),
+      type: 'transport',
+      destination: destination,
+      title: '${l.businessName}: ${leg.label}',
+      description: '$svcType${dur.isNotEmpty ? ' · ~$dur' : ''}$via',
+      basePrice: route.price,
+      priceLabel:
+          'PKR ${_fmt(route.price)}/${route.basis}${dur.isNotEmpty ? ' · ~$dur' : ''}',
+      calculatedTotal: total,
+      icon: perVehicle
+          ? Icons.directions_car_outlined
+          : Icons.airport_shuttle_outlined,
+      listingId: l.id,
+      photoUrl: l.imageUrl,
+      route: leg,
+    );
   }
 
   /// One itinerary option for a hotel / guesthouse with every room type it
@@ -1042,6 +1117,16 @@ class MockStore {
           .where((l) => l.isRestaurant && l.destination == destination && l.status == 'approved')
           .toList();
 
+}
+
+/// One answer of the Transport tab's Start / Destination search.
+class TransportMatch {
+  const TransportMatch(this.listing, this.route, this.leg);
+  final MockListing listing;
+  final TransportRoute route;
+
+  /// [route] in the direction the traveler rides it.
+  final RouteLeg leg;
 }
 
 // ─────────────────────────────────────────────

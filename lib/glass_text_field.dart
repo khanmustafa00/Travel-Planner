@@ -17,7 +17,15 @@ class GlassTextField extends StatefulWidget {
     this.validator,
     this.onFieldSubmitted,
     this.autofillHints,
+    this.maxLines = 1,
+    this.minLines,
+    this.enabled = true,
   });
+
+  /// More than 1 for a multi-line message box (ignored when [obscure]).
+  final int maxLines;
+  final int? minLines;
+  final bool enabled;
 
   final String label;
   final IconData icon;
@@ -55,6 +63,9 @@ class _GlassTextFieldState extends State<GlassTextField> {
         TextFormField(
           controller: widget.controller,
           obscureText: _hidden,
+          maxLines: widget.obscure ? 1 : widget.maxLines,
+          minLines: widget.obscure ? null : widget.minLines,
+          enabled: widget.enabled,
           keyboardType: widget.keyboardType,
           textInputAction: widget.textInputAction,
           validator: widget.validator,

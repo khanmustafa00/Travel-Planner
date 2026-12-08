@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
 import 'auth_header.dart';
+import 'autocomplete_search_field.dart';
 import 'glass_card.dart';
 import 'glass_text_field.dart';
 import 'mock_data.dart';
@@ -169,6 +170,35 @@ class _TripPlanScreenState extends State<TripPlanScreen> {
                         ],
                       ),
                       const SizedBox(height: 10),
+                      AutocompleteSearchField(
+                        fieldKey: const ValueKey('trip_dest_search'),
+                        hint: _selectedDests.length >= 3
+                            ? 'Remove one to add another'
+                            : 'Search destinations…',
+                        icon: Icons.place_outlined,
+                        clearOnSelect: true,
+                        dense: true,
+                        suggestions: () => kAllDestinations.map((d) =>
+                            SearchSuggestion(d,
+                                subtitle: _selectedDests.contains(d)
+                                    ? 'Already added'
+                                    : null,
+                                icon: _selectedDests.contains(d)
+                                    ? Icons.check_circle_outline
+                                    : Icons.place_outlined)),
+                        onSelected: (s) {
+                          if (_selectedDests.contains(s.label)) return;
+                          if (_selectedDests.length >= 3) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                    content: Text(
+                                        'You can choose up to 3 destinations')));
+                            return;
+                          }
+                          setState(() => _selectedDests.add(s.label));
+                        },
+                      ),
+                      const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,

@@ -5,6 +5,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'app_theme.dart';
 import 'auth_landing_screen.dart';
+import 'autocomplete_search_field.dart';
+import 'customer_support_screen.dart';
 import 'glass_card.dart';
 import 'itinerary_screen.dart';
 import 'listing_photo.dart';
@@ -13,6 +15,8 @@ import 'listing_type.dart';
 import 'mock_data.dart';
 import 'mountain_backdrop.dart';
 import 'provider_listing_screen.dart';
+import 'route_timeline.dart';
+import 'transport_finder.dart';
 import 'suggestions_screen.dart';
 import 'trip_plan_screen.dart';
 import 'explore_walkthrough.dart';
@@ -35,6 +39,7 @@ class _TravelerHomeScreenState extends State<TravelerHomeScreen> {
   final GlobalKey _navExploreKey = GlobalKey();
   final GlobalKey _navTripsKey = GlobalKey();
   final GlobalKey _navAccountKey = GlobalKey();
+  final GlobalKey _navSupportKey = GlobalKey();
 
   // Replay trigger: incrementing fires the walkthrough on _ExploreTabState
   final _replayTrigger = ValueNotifier<int>(0);
@@ -72,10 +77,15 @@ class _TravelerHomeScreenState extends State<TravelerHomeScreen> {
         navExploreKey: _navExploreKey,
         navTripsKey: _navTripsKey,
         navAccountKey: _navAccountKey,
+        navSupportKey: _navSupportKey,
         replayTrigger: _replayTrigger,
       ),
       _TripsTab(onRefresh: () => setState(() {})),
       _AccountTab(name: widget.name, onReplayTour: _replayTour),
+      CustomerSupportTab(
+        initialName: widget.name,
+        initialEmail: SupportService.signedInEmail ?? '',
+      ),
     ];
 
     return Scaffold(
@@ -112,6 +122,13 @@ class _TravelerHomeScreenState extends State<TravelerHomeScreen> {
             selectedIcon: const Icon(Icons.person_rounded),
             label: 'Account',
           ),
+          NavigationDestination(
+            icon: KeyedSubtree(
+                key: _navSupportKey,
+                child: const Icon(Icons.headset_mic_outlined)),
+            selectedIcon: const Icon(Icons.headset_mic_rounded),
+            label: 'Customer Support',
+          ),
         ],
       ),
     );
@@ -129,6 +146,7 @@ class _ExploreTab extends StatefulWidget {
     required this.navExploreKey,
     required this.navTripsKey,
     required this.navAccountKey,
+    required this.navSupportKey,
     required this.replayTrigger,
   });
 
@@ -137,6 +155,7 @@ class _ExploreTab extends StatefulWidget {
   final GlobalKey navExploreKey;
   final GlobalKey navTripsKey;
   final GlobalKey navAccountKey;
+  final GlobalKey navSupportKey;
   final ValueNotifier<int> replayTrigger;
 
   @override
@@ -158,6 +177,25 @@ class _ExploreTabState extends State<_ExploreTab>
 
   // Selected items for itinerary building
   final Set<String> _selectedIds = {};
+
+  // Transport tab Start / Destination search, and the rides (route +
+  // direction) picked from it, by listing id.
+  final _rideStartCtrl = TextEditingController();
+  final _rideEndCtrl = TextEditingController();
+  final Map<String, TransportMatch> _chosenRides = {};
+
+  void _toggleRide(TransportMatch m) {
+    setState(() {
+      final id = m.listing.id;
+      if (_chosenRides[id]?.leg == m.leg) {
+        _chosenRides.remove(id);
+        _selectedIds.remove(id);
+      } else {
+        _chosenRides[id] = m;
+        _selectedIds.add(id);
+      }
+    });
+  }
 
   // Walkthrough keys
   final GlobalKey _filterBtnKey = GlobalKey();
@@ -185,6 +223,8 @@ class _ExploreTabState extends State<_ExploreTab>
   void dispose() {
     widget.replayTrigger.removeListener(_onReplayTriggered);
     _tabCtrl.dispose();
+    _rideStartCtrl.dispose();
+    _rideEndCtrl.dispose();
     super.dispose();
   }
 
@@ -203,6 +243,7 @@ class _ExploreTabState extends State<_ExploreTab>
         navExploreKey: widget.navExploreKey,
         navTripsKey: widget.navTripsKey,
         navAccountKey: widget.navAccountKey,
+        navSupportKey: widget.navSupportKey,
         force: force,
       ),
     );
@@ -219,18 +260,51 @@ class _ExploreTabState extends State<_ExploreTab>
     return MockStore.listings.where((l) {
       if (l.status != 'approved') return false;
       if (l.type != type) return false;
-      if (_selectedDests.isNotEmpty && !_selectedDests.contains(l.destination)) {
+      // Transport routes run both ways: a route touching a selected
+      // destination (start, end or stop) counts, not only the base.
+      final routes = l.type == 'transport'
+          ? TransportRoute.fromDetails(l.details)
+          : const <TransportRoute>[];
+      if (_selectedDests.isNotEmpty &&
+          !_selectedDests.contains(l.destination) &&
+          !routes.any((r) => _selectedDests.any(r.touches))) {
         return false;
       }
-      if (_searchQuery.isNotEmpty) {
-        final q = _searchQuery.toLowerCase();
+      final q = _searchQuery.trim().toLowerCase();
+      if (q.isNotEmpty) {
         if (!l.businessName.toLowerCase().contains(q) &&
-            !l.destination.toLowerCase().contains(q)) {
+            !l.destination.toLowerCase().contains(q) &&
+            !routes.any((r) => r.mentions(q))) {
           return false;
         }
       }
       return true;
     }).toList();
+  }
+
+  /// Everything the Explore search can suggest: destinations, approved
+  /// listings and places on transport routes.
+  Iterable<SearchSuggestion> _searchSuggestions() sync* {
+    final approved =
+        MockStore.listings.where((l) => l.status == 'approved').toList();
+    for (final d in MockStore.allDestinations) {
+      yield SearchSuggestion(d, subtitle: 'Destination');
+    }
+    for (final l in approved) {
+      yield SearchSuggestion(
+        l.businessName,
+        subtitle: '${ListingType.fromName(l.type)?.label ?? 'Listing'} · '
+            '${l.destination}',
+        icon: l.icon,
+      );
+    }
+    for (final l in approved.where((l) => l.type == 'transport')) {
+      for (final r in TransportRoute.fromDetails(l.details)) {
+        for (final p in [r.from, ...r.stops, r.to]) {
+          yield SearchSuggestion(p, subtitle: 'Destination');
+        }
+      }
+    }
   }
 
   void _toggleDest(String dest) {
@@ -307,7 +381,12 @@ class _ExploreTabState extends State<_ExploreTab>
 
     final destinations = {
       ..._selectedDests,
-      ...selected.map((l) => l.destination),
+      ...selected
+          .where((l) => !_chosenRides.containsKey(l.id))
+          .map((l) => l.destination),
+      // A ride picked in the Transport search goes where the traveler goes.
+      for (final l in selected)
+        if (_chosenRides[l.id] case final ride?) ride.leg.end,
     }.toList();
     final req = TripRequirements(
       destinations: destinations,
@@ -328,6 +407,18 @@ class _ExploreTabState extends State<_ExploreTab>
             groupSize: req.groupSize,
             startDate: req.startDate);
         if (hotel != null) return hotel;
+      }
+      final picked = _chosenRides[l.id];
+      if (picked != null) {
+        final ride = MockStore.transportOption(l, picked.route,
+            reverse: picked.leg.reversed,
+            destination: picked.leg.end,
+            groupSize: req.groupSize);
+        if (ride != null) return ride;
+      }
+      if (l.type == 'transport') {
+        final ride = _transportFromExplore(l, req);
+        if (ride != null) return ride;
       }
       return SuggestionOption(
         id: l.id,
@@ -357,6 +448,28 @@ class _ExploreTabState extends State<_ExploreTab>
         builder: (_) => ItineraryScreen(requirements: req, selectedOptions: options),
       ),
     );
+  }
+
+  /// A transport listing picked on Explore: its first route that touches a
+  /// trip destination (or simply its first route), ridden in the direction
+  /// the trip goes.
+  SuggestionOption? _transportFromExplore(MockListing l, TripRequirements req) {
+    final routes = TransportRoute.fromDetails(l.details)
+        .where((r) => r.price > 0)
+        .toList();
+    if (routes.isEmpty) return null;
+    for (final dest in req.destinations) {
+      for (final r in routes) {
+        final reverse =
+            reverseFor(r, dest, tripDestinations: req.destinations);
+        if (reverse != null) {
+          return MockStore.transportOption(l, r,
+              reverse: reverse, destination: dest, groupSize: req.groupSize);
+        }
+      }
+    }
+    return MockStore.transportOption(l, routes.first,
+        reverse: false, destination: l.destination, groupSize: req.groupSize);
   }
 
   int _extractBasePrice(MockListing l) {
@@ -437,6 +550,7 @@ class _ExploreTabState extends State<_ExploreTab>
             onBudgetChanged: (v) => setState(() => _maxBudget = v),
             onToggleFilter: () =>
                 setState(() => _filterExpanded = !_filterExpanded),
+            searchSuggestions: _searchSuggestions,
             onGetSuggestions: _selectedDests.isNotEmpty ? _getSuggestions : null,
             filterBtnKey: _filterBtnKey,
             searchFieldKey: _searchFieldKey,
@@ -478,14 +592,24 @@ class _ExploreTabState extends State<_ExploreTab>
                           ? _selectedIds.remove(id)
                           : _selectedIds.add(id)),
                 ),
-                _ListingList(
-                  listings: _filtered('transport'),
-                  selectedIds: _selectedIds,
-                  emptyMessage: _emptyMessage('transport', 'transport services'),
-                  onToggle: (id) =>
-                      setState(() => _selectedIds.contains(id)
+                TransportFinder(
+                  startCtrl: _rideStartCtrl,
+                  endCtrl: _rideEndCtrl,
+                  onChanged: () => setState(() {}),
+                  chosen: _chosenRides,
+                  onToggle: _toggleRide,
+                  child: _ListingList(
+                    listings: _filtered('transport'),
+                    selectedIds: _selectedIds,
+                    emptyMessage:
+                        _emptyMessage('transport', 'transport services'),
+                    onToggle: (id) => setState(() {
+                      _chosenRides.remove(id);
+                      _selectedIds.contains(id)
                           ? _selectedIds.remove(id)
-                          : _selectedIds.add(id)),
+                          : _selectedIds.add(id);
+                    }),
+                  ),
                 ),
                 _ListingList(
                   listings: _filtered('restaurant'),
@@ -505,7 +629,10 @@ class _ExploreTabState extends State<_ExploreTab>
             _BuildItineraryBar(
               count: _selectedIds.length,
               onTap: _buildItinerary,
-              onClear: () => setState(() => _selectedIds.clear()),
+              onClear: () => setState(() {
+                _selectedIds.clear();
+                _chosenRides.clear();
+              }),
             ),
         ],
       ),
@@ -534,6 +661,7 @@ class _ExploreHeader extends StatelessWidget {
     required this.onGroupChanged,
     required this.onBudgetChanged,
     required this.onToggleFilter,
+    required this.searchSuggestions,
     this.onGetSuggestions,
     this.filterBtnKey,
     this.searchFieldKey,
@@ -558,6 +686,7 @@ class _ExploreHeader extends StatelessWidget {
   final ValueChanged<int> onGroupChanged;
   final ValueChanged<int> onBudgetChanged;
   final VoidCallback onToggleFilter;
+  final Iterable<SearchSuggestion> Function() searchSuggestions;
   final VoidCallback? onGetSuggestions;
   final GlobalKey? filterBtnKey;
   final GlobalKey? searchFieldKey;
@@ -653,34 +782,15 @@ class _ExploreHeader extends StatelessWidget {
           // Search bar
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: TextField(
+            child: KeyedSubtree(
               key: searchFieldKey,
-              onChanged: onSearchChanged,
-              style: const TextStyle(color: AppColors.textOnDark),
-              decoration: InputDecoration(
-                hintText: 'Search hotels, transport, restaurants…',
-                hintStyle:
-                    const TextStyle(color: AppColors.textFaint, fontSize: 13.5),
-                prefixIcon: const Icon(Icons.search_rounded,
-                    color: AppColors.textFaint, size: 20),
-                filled: true,
-                fillColor: AppColors.glassFill,
-                contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide:
-                      const BorderSide(color: AppColors.glassBorder),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide:
-                      const BorderSide(color: AppColors.glassBorder),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide:
-                      const BorderSide(color: AppColors.summitGold),
-                ),
+              child: AutocompleteSearchField(
+                fieldKey: const ValueKey('explore_search'),
+                hint: 'Search destinations, hotels, transport, food…',
+                suggestions: searchSuggestions,
+                onChanged: onSearchChanged,
+                onSelected: (s) => onSearchChanged(s.label),
+                dense: true,
               ),
             ),
           ),
@@ -1788,6 +1898,7 @@ class _ItineraryItemCard extends StatelessWidget {
           ? () => ListingDetailSheet.show(
               context,
               listing,
+              route: item.route,
               isInTrip: true,
               onAddToTrip: () {},
               onRemoveFromTrip: onDeleteItinerary != null
@@ -1797,7 +1908,10 @@ class _ItineraryItemCard extends StatelessWidget {
                     }
                   : null,
             )
-          : null,
+          : item.route != null
+              ? () => showRouteDetailsSheet(context,
+                  title: item.title, leg: item.route!)
+              : null,
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),

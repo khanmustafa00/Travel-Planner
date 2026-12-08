@@ -15,6 +15,7 @@ Future<void> showExploreWalkthroughIfNeeded(
   required GlobalKey navExploreKey,
   required GlobalKey navTripsKey,
   required GlobalKey navAccountKey,
+  GlobalKey? navSupportKey,
   bool force = false,
 }) async {
   final prefs = await SharedPreferences.getInstance();
@@ -100,6 +101,16 @@ Future<void> showExploreWalkthroughIfNeeded(
               'Manage your profile, provider dashboard, trip history, and account settings. You can also replay this tour from here anytime.',
           padding: 14,
         ),
+        // 4d. Bottom nav — Customer Support
+        if (navSupportKey != null)
+          _CoachStep(
+            targetKey: navSupportKey,
+            icon: Icons.headset_mic_rounded,
+            title: 'Customer Support',
+            description:
+                'Need help with a trip, booking or listing? Send our team a message here and we will reply by email.',
+            padding: 14,
+          ),
       ],
     ),
   );
