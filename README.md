@@ -2,7 +2,7 @@
 
 A Flutter Android app for planning budget-checked trips to Gilgit-Baltistan and the northern areas of Pakistan (Hunza, Skardu, Naran-Kaghan, Swat and more).
 
-> **⚠️ Learning project — not a real service.**
+> **⚠️ Learning project**
 > I built this app only to learn and practise Android development with Flutter.
 > It is not a commercial product.
 > - No real bookings or payments are made.
